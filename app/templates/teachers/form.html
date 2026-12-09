@@ -15,6 +15,8 @@
           {{ render_field(form.department_id) }}
           {{ render_field(form.contact) }}
           {{ render_field(form.user_id) }}
+          {{ render_field(form.max_hours_per_week) }}
+          {{ render_field(form.course_ids) }}
           <div class='d-flex gap-2 mt-3'>
             {{ form.submit(class='btn btn-primary') }}
             <a href='{{ url_for("teachers.list_teachers") }}' class='btn btn-secondary'>Cancel</a>

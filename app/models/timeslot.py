@@ -42,6 +42,11 @@ class TimeSlot(db.Model):
     def end_minutes(self): return parse_hhmm(self.end_time)
 
     @property
+    def duration_minutes(self):
+        """Length in minutes (0 for an invalid range)."""
+        return self.end_minutes - self.start_minutes if self.is_valid_range else 0
+
+    @property
     def is_valid_range(self):
         s, e = self.start_minutes, self.end_minutes
         return s is not None and e is not None and s < e

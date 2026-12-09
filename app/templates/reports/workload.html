@@ -1,0 +1,74 @@
+{% extends 'base.html' %}
+{% block title %}Teacher Workload{% endblock %}
+{% block content %}
+<div class='d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3'>
+  <h3 class='mb-0'><i class='bi bi-bar-chart-line' aria-hidden='true'></i> Teacher Workload</h3>
+  <div class='d-flex gap-2'>
+    <a href='{{ url_for("reports.workload_csv", department_id=sel_dept) }}' class='btn btn-outline-success'><i class='bi bi-filetype-csv' aria-hidden='true'></i> CSV</a>
+    <a href='{{ url_for("reports.workload_pdf", department_id=sel_dept) }}' class='btn btn-outline-danger'><i class='bi bi-filetype-pdf' aria-hidden='true'></i> PDF</a>
+  </div>
+</div>
+<p class='text-muted small'>
+  Hours per week from the length of each scheduled slot (a three-hour lab counts three hours),
+  compared with each teacher's weekly cap. Draft entries are included because they are planned
+  teaching; archived entries are not.
+</p>
+
+<form class='row g-2 mb-3' method='GET'>
+  <div class='col-sm-6 col-md-4'>
+    <label class='form-label small mb-1' for='department_id'>Department</label>
+    <select class='form-select' name='department_id' id='department_id' onchange='this.form.submit()'>
+      <option value=''>All departments</option>
+      {% for d in departments %}<option value='{{ d.id }}' {{ 'selected' if sel_dept == d.id }}>{{ d.name }}</option>{% endfor %}
+    </select>
+  </div>
+  <noscript><div class='col-auto align-self-end'><button class='btn btn-primary'>Filter</button></div></noscript>
+</form>
+
+<div class='row g-3 mb-3'>
+  <div class='col-6 col-md-3'><div class='card shadow-sm'><div class='card-body py-2'><div class='fs-4 fw-bold'>{{ rows|length }}</div><div class='small text-muted'>teachers</div></div></div></div>
+  <div class='col-6 col-md-3'><div class='card shadow-sm'><div class='card-body py-2'><div class='fs-4 fw-bold'>{{ summary.hours }}</div><div class='small text-muted'>teaching hours per week</div></div></div></div>
+  <div class='col-6 col-md-3'><div class='card shadow-sm border-danger'><div class='card-body py-2'><div class='fs-4 fw-bold text-danger'>{{ summary.over }}</div><div class='small text-muted'>over their cap</div></div></div></div>
+  <div class='col-6 col-md-3'><div class='card shadow-sm'><div class='card-body py-2'><div class='fs-4 fw-bold text-warning-emphasis'>{{ summary.near }}</div><div class='small text-muted'>at 90% or more of their cap</div></div></div></div>
+</div>
+
+<div class='card shadow-sm'>
+  <div class='table-responsive'>
+    <table class='table table-hover align-middle mb-0' id='workload-table'>
+      <thead class='table-dark'>
+        <tr><th>Teacher</th><th>Department</th><th class='text-end'>Classes</th><th class='text-end'>Published</th><th class='text-end'>Draft</th><th class='text-end'>Total h</th><th class='text-end'>Cap h</th><th style='min-width: 14rem'>Load</th><th>Status</th></tr>
+      </thead>
+      <tbody>
+      {% for r in rows %}
+        {% set bar = 'bg-danger' if r.status == 'over' else ('bg-warning' if r.status == 'near' else ('bg-success' if r.status == 'ok' else 'bg-secondary')) %}
+        <tr>
+          <td><a href='{{ url_for("schedules.timetable_grid", teacher_id=r.teacher.id) }}'>{{ r.teacher.full_name }}</a><div class='small text-muted'>{{ r.teacher.designation }}</div></td>
+          <td class='small'>{{ r.teacher.department.name if r.teacher.department else '—' }}</td>
+          <td class='text-end'>{{ r.classes }}</td>
+          <td class='text-end'>{{ '%g'|format(r.published_hours) }}</td>
+          <td class='text-end text-muted'>{{ '%g'|format(r.draft_hours) }}</td>
+          <td class='text-end fw-semibold'>{{ '%g'|format(r.total_hours) }}</td>
+          <td class='text-end'>{{ r.cap_hours or '—' }}</td>
+          <td>
+            <div class='position-relative' title='{{ "%g"|format(r.total_hours) }} h{% if r.cap_hours %} of {{ r.cap_hours }} h{% endif %}'>
+              <div class='progress' role='progressbar' aria-label='Load of {{ r.teacher.full_name }}'
+                   aria-valuenow='{{ r.total_hours }}' aria-valuemin='0' aria-valuemax='{{ scale }}' style='height: 1rem'>
+                <div class='progress-bar {{ bar }}' style='width: {{ (100 * r.total_hours / scale)|round(1) }}%'></div>
+              </div>
+              {% if r.cap_hours %}
+              <div class='position-absolute top-0 bottom-0 border-start border-2 border-dark' style='left: {{ (100 * r.cap_hours / scale)|round(1) }}%' aria-hidden='true'></div>
+              {% endif %}
+            </div>
+            <div class='small text-muted'>{% if r.percent is not none %}{{ r.percent }}% of cap{% else %}no cap{% endif %}</div>
+          </td>
+          <td><span class='badge {{ "bg-danger" if r.status == "over" else ("bg-warning text-dark" if r.status == "near" else ("bg-success" if r.status == "ok" else "bg-secondary")) }}'>{{ r.status_label }}</span></td>
+        </tr>
+      {% else %}
+        <tr><td colspan='9' class='text-center text-muted py-4'>No teachers.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class='card-footer small text-muted'>The black line marks each teacher's cap. Set caps on the teacher's edit page.</div>
+</div>
+{% endblock %}

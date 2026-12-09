@@ -9,6 +9,8 @@
     </div>
   {% elif field.type == 'SelectField' %}
     {{ field(class='form-select' ~ invalid, **extra) }}
+  {% elif field.type == 'SelectMultipleField' %}
+    {{ field(class='form-select' ~ invalid, size=[field.choices|length, 8]|min if field.choices else 3, **extra) }}
   {% else %}
     {{ field(class='form-control' ~ invalid, **extra) }}
   {% endif %}

@@ -33,6 +33,13 @@ def create_app(config_name=None):
     app.config['CONFIG_NAME'] = 'development' if config_name == 'default' else config_name
     cfg.init_app(app)
 
+    if app.config.get('TRUST_PROXY_HEADERS'):
+        # Behind N reverse proxies: take the client IP / scheme from their
+        # X-Forwarded-* headers (needed for per-IP login rate limiting).
+        from werkzeug.middleware.proxy_fix import ProxyFix
+        n = app.config['TRUST_PROXY_HEADERS']
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=n, x_proto=n, x_host=0)
+
     # Initialise extensions
     db.init_app(app)
     login.init_app(app)
@@ -64,6 +71,8 @@ def create_app(config_name=None):
     from app.blueprints.import_export import ie_bp
     from app.blueprints.departments import departments_bp
     from app.blueprints.main import main_bp
+    from app.blueprints.api import api_bp
+    from app.blueprints.reports import reports_bp
 
     app.register_blueprint(main_bp)
     app.register_blueprint(auth_bp)
@@ -78,6 +87,8 @@ def create_app(config_name=None):
     app.register_blueprint(clashes_bp, url_prefix='/clashes')
     app.register_blueprint(ie_bp, url_prefix='/data')
     app.register_blueprint(departments_bp, url_prefix='/departments')
+    app.register_blueprint(api_bp, url_prefix='/api')
+    app.register_blueprint(reports_bp, url_prefix='/reports')
 
     from app.cli import register_cli
     register_cli(app)
@@ -93,6 +104,14 @@ def create_app(config_name=None):
         response.headers.setdefault('X-Content-Type-Options', 'nosniff')
         response.headers.setdefault('X-Frame-Options', 'DENY')
         response.headers.setdefault('Referrer-Policy', 'strict-origin-when-cross-origin')
+        # All assets are served from this site (Bootstrap is bundled). Inline
+        # scripts/styles are still used by some templates.
+        response.headers.setdefault(
+            'Content-Security-Policy',
+            "default-src 'self'; script-src 'self' 'unsafe-inline'; "
+            "style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; "
+            "connect-src 'self'; object-src 'none'; base-uri 'self'; "
+            "form-action 'self'; frame-ancestors 'none'")
         return response
 
     # Error handlers
@@ -103,6 +122,10 @@ def create_app(config_name=None):
     @app.errorhandler(404)
     def not_found(e):
         return render_template('errors/404.html'), 404
+
+    @app.errorhandler(429)
+    def too_many(e):
+        return render_template('errors/429.html'), 429
 
     @app.errorhandler(413)
     def too_large(e):

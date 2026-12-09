@@ -9,6 +9,14 @@
       <i class='bi bi-grid-3x3'></i> Grid View
     </a>
     {% if current_user.is_admin_or_above %}
+    <a href='{{ url_for("schedules.generate") }}' class='btn btn-outline-dark'>
+      <i class='bi bi-magic' aria-hidden='true'></i> Generate Timetable
+    </a>
+    <form method='POST' action='{{ url_for("schedules.publish_drafts") }}' class='d-inline'
+          onsubmit='return confirm("Publish every draft entry that has no conflicts?")'>
+      <input type='hidden' name='csrf_token' value='{{ csrf_token() }}'>
+      <button type='submit' class='btn btn-outline-success'><i class='bi bi-send-check' aria-hidden='true'></i> Publish All Drafts</button>
+    </form>
     <a href='{{ url_for("schedules.add_schedule") }}' class='btn btn-success'>
       <i class='bi bi-plus-lg'></i> Add Entry
     </a>

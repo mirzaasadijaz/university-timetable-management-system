@@ -1,0 +1,7 @@
+Alembic migrations (Flask-Migrate). See "Upgrading an existing database" in the
+project README.
+
+0001_baseline              schema of the original release
+0002_teacher_user_nullable teachers.user_id becomes nullable (security upgrade)
+0003_safeguards            teachers.max_hours_per_week, login_throttle table,
+                           database-level conflict safeguards for published entries

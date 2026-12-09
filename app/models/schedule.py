@@ -34,3 +34,7 @@ class ClassTimeSchedule(db.Model):
 
     def __repr__(self):
         return f'<Schedule id={self.id} status={self.status}>'
+
+
+from app.models.constraints import register as _register_db_safeguards  # noqa: E402
+_register_db_safeguards(ClassTimeSchedule.__table__)
