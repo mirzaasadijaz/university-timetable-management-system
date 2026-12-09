@@ -3,50 +3,94 @@ from flask_login import login_required, current_user
 from flask_wtf import FlaskForm
 from wtforms import SelectField, SubmitField
 from wtforms.validators import DataRequired
+from sqlalchemy.exc import SQLAlchemyError
 from app import db
 from app.models.schedule  import ClassTimeSchedule
 from app.models.teacher   import Teacher
 from app.models.course    import Course
 from app.models.room      import Room
-from app.models.timeslot  import TimeSlot
+from app.models.timeslot  import TimeSlot, DAYS
 from app.models.section   import Section
-from app.services.clash_detector import ClashDetector
+from app.services.clash_detector import ClashDetector, KIND_LABELS
 from app.utils.decorators import role_required
 
 schedules_bp = Blueprint('schedules', __name__)
 
+UNASSIGNED = 'Unassigned'
+
 class ScheduleForm(FlaskForm):
     teacher_id      = SelectField('Teacher',   coerce=int, validators=[DataRequired()])
     course_id       = SelectField('Course',    coerce=int, validators=[DataRequired()])
-    
-    building        = SelectField('Building') 
+
+    # building / semester_filter / day only narrow the dependent dropdowns in
+    # the browser; they are not stored, so their value is not validated.
+    building        = SelectField('Building', validate_choice=False)
     room_id         = SelectField('Room',      coerce=int, validators=[DataRequired()])
-    
-    semester_filter = SelectField('Semester',  coerce=int, choices=[
-        (1,'1st Sem'), (2,'2nd Sem'), (3,'3rd Sem'), (4,'4th Sem'), 
+
+    semester_filter = SelectField('Semester',  coerce=int, validate_choice=False, choices=[
+        (1,'1st Sem'), (2,'2nd Sem'), (3,'3rd Sem'), (4,'4th Sem'),
         (5,'5th Sem'), (6,'6th Sem'), (7,'7th Sem'), (8,'8th Sem')
     ])
     section_id      = SelectField('Section',   coerce=int, validators=[DataRequired()])
-    
-    day             = SelectField('Day', choices=[('Monday','Monday'), ('Tuesday','Tuesday'), ('Wednesday','Wednesday'), ('Thursday','Thursday'), ('Friday','Friday'), ('Saturday','Saturday')])
+
+    day             = SelectField('Day', validate_choice=False,
+                                  choices=[(d, d) for d in DAYS[:6]])
     time_slot_id    = SelectField('Time Slot', coerce=int, validators=[DataRequired()])
-    
+
     submit          = SubmitField('Check & Save')
-    
+
     def __init__(self,*a,**kw):
         super().__init__(*a,**kw)
         self.teacher_id.choices  = [(t.id,t.full_name) for t in Teacher.query.order_by('full_name').all()]
         self.course_id.choices   = [(c.id,f'{c.code} – {c.title}') for c in Course.query.order_by('code').all()]
-        
-        rooms = Room.query.order_by('building').all()
-        unique_buildings = list(set([r.building for r in rooms]))
-        self.building.choices = [(b, b) for b in unique_buildings]
-        
-        self.room_id.choices = [(r.id, f"{r.building}|{r.room_type} {r.room_number}{f' - {r.floor.title()} Floor' if r.floor else ''}") for r in rooms]
+
+        rooms = Room.query.order_by(Room.building, Room.room_number).all()
+        buildings = sorted({r.building or UNASSIGNED for r in rooms})
+        self.building.choices = [(b, b) for b in buildings]
+
+        self.room_id.choices = [
+            (r.id, f"{r.building or UNASSIGNED}|{r.room_type} {r.room_number}"
+                   f"{f' - {r.floor.title()} Floor' if r.floor else ''}"
+                   f"{'' if r.is_available else ' (unavailable)'}")
+            for r in rooms]
 
         self.section_id.choices  = [(s.id, f"{s.semester}|{s.program} - {s.name}") for s in Section.query.order_by('name').all()]
-        
-        self.time_slot_id.choices= [(s.id, f"{s.day}|{s.start_time} - {s.end_time}") for s in TimeSlot.query.order_by('day','start_time').all()]
+
+        slots = TimeSlot.query.all()
+        slots.sort(key=lambda s: (DAYS.index(s.day) if s.day in DAYS else 99, s.start_time))
+        self.time_slot_id.choices= [(s.id, f"{s.day}|{s.start_time} - {s.end_time}") for s in slots]
+
+
+def _save_entry(form, entry=None):
+    """Validate the form's entry against the schedule and save it.
+
+    Returns (saved_entry_or_None, CheckResult).
+    """
+    result = ClashDetector.validate(
+        teacher_id=form.teacher_id.data, room_id=form.room_id.data,
+        section_id=form.section_id.data, time_slot_id=form.time_slot_id.data,
+        course_id=form.course_id.data, exclude_id=entry.id if entry else None)
+    if result:
+        return None, result
+
+    section = db.session.get(Section, form.section_id.data)
+    if entry is None:
+        entry = ClassTimeSchedule(created_by=current_user.id)
+        db.session.add(entry)
+    entry.teacher_id = form.teacher_id.data
+    entry.course_id = form.course_id.data
+    entry.room_id = form.room_id.data
+    entry.time_slot_id = form.time_slot_id.data
+    entry.section_id = form.section_id.data
+    entry.semester_label = f"{section.semester} Semester"
+    try:
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        result.add('database', 'The entry could not be saved. Please try again.')
+        return None, result
+    return entry, result
+
 
 @schedules_bp.route('/')
 @login_required
@@ -132,71 +176,54 @@ def list_schedules():
 @role_required('super_admin','admin')
 def add_schedule():
     form = ScheduleForm()
-    clashes = {}
+    clashes, warnings = {}, []
     if form.validate_on_submit():
-        clashes = ClashDetector.check_all(
-            teacher_id=form.teacher_id.data, room_id=form.room_id.data,
-            section_id=form.section_id.data, time_slot_id=form.time_slot_id.data)
-        
-        if clashes:
-            for k,msg in clashes.items():
-                flash(f'[{k.upper()} CLASH] {msg}','danger')
-        else:
-            selected_section = Section.query.get(form.section_id.data)
-            
-            s = ClassTimeSchedule(
-                teacher_id=form.teacher_id.data, course_id=form.course_id.data,
-                room_id=form.room_id.data, time_slot_id=form.time_slot_id.data,
-                section_id=form.section_id.data,
-                
-                semester_label=f"{selected_section.semester} Semester", 
-                
-                created_by=current_user.id)
-            db.session.add(s); db.session.commit()
-            flash('Schedule entry added successfully!','success')
+        saved, result = _save_entry(form)
+        clashes, warnings = result.errors, result.warnings
+        if saved:
+            for w in warnings:
+                flash(f'Warning: {w}', 'warning')
+            flash('Schedule entry added successfully. No conflicts found.','success')
             return redirect(url_for('schedules.list_schedules'))
-    return render_template('schedules/form.html',form=form,title='Add Schedule',clashes=clashes)
+        flash('The entry was not saved because it conflicts with the existing schedule.', 'danger')
+    elif request.method == 'POST':
+        flash('Please correct the highlighted fields.', 'danger')
+    return render_template('schedules/form.html', form=form, title='Add Schedule',
+                           clashes=clashes, warnings=warnings, labels=KIND_LABELS)
 
 @schedules_bp.route('/<int:id>/edit', methods=['GET','POST'])
 @login_required
 @role_required('super_admin','admin')
 def edit_schedule(id):
-    s = ClassTimeSchedule.query.get_or_404(id)
+    s = db.get_or_404(ClassTimeSchedule, id)
     form = ScheduleForm(obj=s)
-    
+
     if request.method == 'GET':
         form.day.data = s.time_slot.day
         form.semester_filter.data = s.section.semester
-        form.building.data = s.room.building
-        
-    clashes = {}
-    if form.validate_on_submit():
-        clashes = ClashDetector.check_all(
-            teacher_id=form.teacher_id.data, room_id=form.room_id.data,
-            section_id=form.section_id.data, time_slot_id=form.time_slot_id.data,
-            exclude_id=s.id)
-        
-        if clashes:
-            for k,msg in clashes.items(): flash(f'[{k.upper()} CLASH] {msg}','danger')
-        else:
-            # AUTO-FILL LOGIC FOR EDIT: 
-            selected_section = Section.query.get(form.section_id.data)
+        form.building.data = s.room.building or UNASSIGNED
 
-            s.teacher_id=form.teacher_id.data; s.course_id=form.course_id.data
-            s.room_id=form.room_id.data; s.time_slot_id=form.time_slot_id.data
-            s.section_id=form.section_id.data
-            
-            s.semester_label=f"{selected_section.semester} Semester" 
-            
-            db.session.commit(); flash('Schedule updated.','success')
+    clashes, warnings = {}, []
+    if form.validate_on_submit():
+        saved, result = _save_entry(form, entry=s)
+        clashes, warnings = result.errors, result.warnings
+        if saved:
+            for w in warnings:
+                flash(f'Warning: {w}', 'warning')
+            flash('Schedule updated. No conflicts found.','success')
             return redirect(url_for('schedules.list_schedules'))
-    return render_template('schedules/form.html',form=form,title='Edit Schedule',clashes=clashes)
+        db.session.rollback()  # discard any pending changes to s
+        flash('The changes were not saved because they conflict with the existing schedule.', 'danger')
+    elif request.method == 'POST':
+        flash('Please correct the highlighted fields.', 'danger')
+    return render_template('schedules/form.html', form=form, title='Edit Schedule',
+                           clashes=clashes, warnings=warnings, labels=KIND_LABELS)
 
 @schedules_bp.route('/<int:id>/delete', methods=['POST'])
 @login_required
 @role_required('super_admin','admin')
 def delete_schedule(id):
-    s = ClassTimeSchedule.query.get_or_404(id)
+    s = db.get_or_404(ClassTimeSchedule, id)
     db.session.delete(s); db.session.commit()
     flash('Entry deleted.','info')
     return redirect(url_for('schedules.list_schedules'))
@@ -205,7 +232,13 @@ def delete_schedule(id):
 @login_required
 @role_required('super_admin','admin')
 def publish_schedule(id):
-    s = ClassTimeSchedule.query.get_or_404(id)
+    s = db.get_or_404(ClassTimeSchedule, id)
+    result = ClashDetector.validate(s.teacher_id, s.room_id, s.section_id,
+                                    s.time_slot_id, course_id=s.course_id, exclude_id=s.id)
+    if result:
+        reasons = ' '.join(m for msgs in result.errors.values() for m in msgs)
+        flash(f'Entry not published: it conflicts with the schedule. {reasons}', 'danger')
+        return redirect(url_for('schedules.list_schedules'))
     s.status = 'published'; db.session.commit()
     flash('Entry published.','success')
     return redirect(url_for('schedules.list_schedules'))
@@ -219,16 +252,25 @@ def timetable_grid():
     semester_val = request.args.get('semester', type=int)
     section_id   = request.args.get('section_id', type=int)
     teacher_id   = request.args.get('teacher_id', type=int)
-    
+    room_id      = request.args.get('room_id', type=int)
+
     time_filter  = request.args.get('time_filter', type=str) 
     
     logged_in_teacher = None
+    no_profile = False
     if current_user.role == 'teacher':
+        # Teachers only ever see their own timetable.
+        room_id = None
         logged_in_teacher = Teacher.query.filter_by(user_id=current_user.id).first()
         if logged_in_teacher:
-            teacher_id = logged_in_teacher.id 
+            teacher_id = logged_in_teacher.id
+        else:
+            no_profile = True
+            teacher_id = -1  # matches nothing
 
     q = ClassTimeSchedule.query.filter(ClassTimeSchedule.status == 'published')
+    if room_id:
+        q = q.filter(ClassTimeSchedule.room_id == room_id)
     
     if semester_val: 
         q = q.join(Section).filter(Section.semester == semester_val)
@@ -299,10 +341,16 @@ def timetable_grid():
             tea_q = tea_q.distinct()
             
     teachers = tea_q.order_by(Teacher.full_name).all()
-    
+    rooms = (Room.query.order_by(Room.building, Room.room_number).all()
+             if current_user.is_manager_or_above else [])
+    draft_count = (ClassTimeSchedule.query.filter(ClassTimeSchedule.status == 'draft').count()
+                   if current_user.is_manager_or_above else 0)
+
     return render_template('schedules/timetable.html',
+        rooms=rooms, sel_room=room_id, no_profile=no_profile,
+        entry_count=len(entries), draft_count=draft_count,
         grid=grid, days=days, unique_time_periods=unique_time_periods, 
         all_time_periods=all_time_periods, slots=slots, 
         sections=sections, teachers=teachers, semesters=semesters,
-        sel_section=section_id, sel_teacher=teacher_id, sel_semester=semester_val,
+        sel_section=section_id, sel_teacher=teacher_id if teacher_id != -1 else None, sel_semester=semester_val,
         sel_time=time_filter) 

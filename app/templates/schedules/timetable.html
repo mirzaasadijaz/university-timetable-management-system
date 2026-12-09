@@ -22,8 +22,8 @@
       
       {# Semester Filter #}
       <div class='col-lg-2 col-md-4 col-sm-6'>
-        <label class="form-label small text-muted mb-1 fw-bold">Semester</label>
-        <select name='semester' class='form-select border-secondary-subtle' onchange='this.form.submit()'>
+        <label for='semester' class="form-label small text-muted mb-1 fw-bold">Semester</label>
+        <select id='semester' name='semester' class='form-select border-secondary-subtle' onchange='this.form.submit()'>
           <option value=''>All Semesters</option>
           {% for sem in semesters %}
             <option value='{{ sem }}' {{ 'selected' if sel_semester==sem }}>Semester {{ sem }}</option>
@@ -32,9 +32,9 @@
       </div>
 
       {# Section Filter #}
-      <div class='col-lg-3 col-md-4 col-sm-6'>
-        <label class="form-label small text-muted mb-1 fw-bold">Section</label>
-        <select name='section_id' class='form-select border-secondary-subtle' onchange='this.form.submit()'>
+      <div class='col-lg-2 col-md-4 col-sm-6'>
+        <label for='section_id' class="form-label small text-muted mb-1 fw-bold">Section</label>
+        <select id='section_id' name='section_id' class='form-select border-secondary-subtle' onchange='this.form.submit()'>
           <option value=''>All Sections</option>
           {% for s in sections %}
             <option value='{{ s.id }}' {{ 'selected' if sel_section==s.id }}>{{ s.program }} - {{ s.name }}</option>
@@ -44,8 +44,8 @@
 
       {# Time / Timeslot Filter #}
       <div class='col-lg-2 col-md-4 col-sm-6'>
-        <label class="form-label small text-muted mb-1 fw-bold">Time</label>
-        <select name='time_filter' class='form-select border-secondary-subtle' onchange='this.form.submit()'>
+        <label for='time_filter' class="form-label small text-muted mb-1 fw-bold">Time</label>
+        <select id='time_filter' name='time_filter' class='form-select border-secondary-subtle' onchange='this.form.submit()'>
           <option value=''>All Times</option>
           {% for tp in all_time_periods %}
             <option value='{{ tp.key }}' {{ 'selected' if sel_time==tp.key }}>{{ tp.start_time }} - {{ tp.end_time }}</option>
@@ -54,17 +54,26 @@
       </div>
       
       {% if current_user.is_authenticated and current_user.role in ['super_admin', 'admin', 'manager'] %}
-      <div class='col-lg-3 col-md-8 col-sm-6'>
-        <label class="form-label small text-muted mb-1 fw-bold">Teacher</label>
-        <select name='teacher_id' class='form-select border-secondary-subtle' onchange='this.form.submit()'>
+      <div class='col-lg-2 col-md-4 col-sm-6'>
+        <label for='teacher_id' class="form-label small text-muted mb-1 fw-bold">Teacher</label>
+        <select id='teacher_id' name='teacher_id' class='form-select border-secondary-subtle' onchange='this.form.submit()'>
           <option value=''>All Teachers</option>
           {% for t in teachers %}
             <option value='{{ t.id }}' {{ 'selected' if sel_teacher==t.id }}>{{ t.full_name }}</option>
           {% endfor %}
         </select>
       </div>
+      <div class='col-lg-2 col-md-4 col-sm-6'>
+        <label for='room_id' class="form-label small text-muted mb-1 fw-bold">Room</label>
+        <select id='room_id' name='room_id' class='form-select border-secondary-subtle' onchange='this.form.submit()'>
+          <option value=''>All Rooms</option>
+          {% for r in rooms %}
+            <option value='{{ r.id }}' {{ 'selected' if sel_room==r.id }}>{{ r.building or 'Unassigned' }} · {{ r.room_number }}</option>
+          {% endfor %}
+        </select>
+      </div>
       {% endif %}
-      
+
       {# Reset Button #}
       <div class='col-lg-2 col-md-4 col-sm-12 mt-auto'>
         <a href='{{ url_for("schedules.timetable_grid") }}' class='btn btn-secondary w-100 shadow-sm'>
@@ -77,14 +86,24 @@
 </div>
       
 
+{% if no_profile %}
+<div class='alert alert-info'><i class='bi bi-info-circle me-1' aria-hidden='true'></i>
+  Your login is not linked to a teacher profile yet, so there is no timetable to show. Ask an administrator to link your account.</div>
+{% elif entry_count == 0 %}
+<div class='alert alert-secondary'><i class='bi bi-calendar-x me-1' aria-hidden='true'></i>
+  No published classes match these filters.
+  {% if draft_count %}{{ draft_count }} draft entr{{ 'y is' if draft_count == 1 else 'ies are' }} not published yet and not shown here.{% endif %}
+</div>
+{% endif %}
+
 {# Grid Table Card #}
 <div class="card shadow-sm border-0">
   <div class='table-responsive'>
     <table class='table table-bordered table-hover mb-0 text-center align-middle' style="min-width: 1000px;">
       <thead class='table-dark'>
         <tr>
-          <th style="width: 120px;" class="py-3">Time \ Day</th>
-          {% for day in days %}<th class="py-3">{{ day }}</th>{% endfor %}
+          <th scope='col' style="width: 120px;" class="py-3">Time \ Day</th>
+          {% for day in days %}<th scope='col' class="py-3">{{ day }}</th>{% endfor %}
         </tr>
       </thead>
       

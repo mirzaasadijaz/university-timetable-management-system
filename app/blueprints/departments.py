@@ -27,10 +27,13 @@ def list_departments():
 def add_department():
     form = DeptForm()
     if form.validate_on_submit():
-        if Department.query.filter_by(code=form.code.data.upper()).first():
+        if Department.query.filter_by(code=form.code.data.strip().upper()).first():
             flash('Department code already exists.','danger')
             return render_template('departments/form.html',form=form,title='Add Department')
-        d = Department(name=form.name.data, code=form.code.data.upper())
+        if Department.query.filter_by(name=form.name.data.strip()).first():
+            flash('Department name already exists.','danger')
+            return render_template('departments/form.html',form=form,title='Add Department')
+        d = Department(name=form.name.data.strip(), code=form.code.data.strip().upper())
         db.session.add(d); db.session.commit()
         flash(f'Department {d.name} added.','success')
         return redirect(url_for('departments.list_departments'))
@@ -40,11 +43,16 @@ def add_department():
 @login_required
 @role_required('super_admin','admin')
 def edit_department(id):
-    d = Department.query.get_or_404(id)
+    d = db.get_or_404(Department, id)
     form = DeptForm(obj=d)
     if form.validate_on_submit():
-        d.name = form.name.data
-        d.code = form.code.data.upper()
+        name, code = form.name.data.strip(), form.code.data.strip().upper()
+        if Department.query.filter(db.or_(Department.name == name, Department.code == code),
+                                   Department.id != d.id).first():
+            flash('Another department already uses that name or code.','danger')
+            return render_template('departments/form.html', form=form, title='Edit Department')
+        d.name = name
+        d.code = code
         db.session.commit()
         flash('Department updated.','success')
         return redirect(url_for('departments.list_departments'))
@@ -54,7 +62,7 @@ def edit_department(id):
 @login_required
 @role_required('super_admin')
 def delete_department(id):
-    d = Department.query.get_or_404(id)
+    d = db.get_or_404(Department, id)
     if d.teachers.count() or d.courses.count():
         flash('Cannot delete: department has teachers or courses assigned.','danger')
         return redirect(url_for('departments.list_departments'))

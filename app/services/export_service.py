@@ -10,14 +10,20 @@ HDR_FONT = Font(bold=True, color='FFFFFF')
 HEADERS = ['Teacher','Course','Course Type','Room','Building',
            'Day','Start','End','Section','Program','Semester Label','Status']
 
+def _safe(value):
+    """Neutralise spreadsheet formulas (CSV/formula injection)."""
+    if isinstance(value, str) and value[:1] in ('=', '+', '-', '@', '\t', '\r'):
+        return "'" + value
+    return value
+
 def _rows():
     for s in ClassTimeSchedule.query.all():
-        yield [
+        yield [_safe(v) for v in [
             s.teacher.full_name, s.course.title, s.course.course_type,
-            s.room.room_type + s.room.room_number, s.room.building,
+            f'{s.room.room_type} {s.room.room_number}', s.room.building,
             s.time_slot.day, s.time_slot.start_time, s.time_slot.end_time,
             s.section.name, s.section.program, s.semester_label, s.status
-        ]
+        ]]
 
 def export_csv():
     buf = io.StringIO()
