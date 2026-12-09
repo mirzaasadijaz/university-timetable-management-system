@@ -1,10 +1,11 @@
 from flask import Blueprint, render_template, redirect, url_for, flash, request
 from flask_login import login_required
 from flask_wtf import FlaskForm
-from wtforms import StringField, IntegerField, SubmitField, SelectField 
+from wtforms import StringField, IntegerField, SubmitField, SelectField, SelectMultipleField
 from wtforms.validators import DataRequired, InputRequired, Length, NumberRange
 from app import db
 from app.models.section   import Section
+from app.models.course    import Course
 from app.utils.decorators import role_required
 
 sections_bp = Blueprint('sections', __name__)
@@ -21,7 +22,15 @@ class SectionForm(FlaskForm):
     ], default=1)
     
     strength = IntegerField('Strength',    validators=[InputRequired(), NumberRange(0,500)], default=0)
+    course_ids = SelectMultipleField('Courses taken', coerce=int,
+                                     description='Used by automatic timetable generation. '
+                                                 'Hold Ctrl (Cmd on Mac) to pick several.')
     submit   = SubmitField('Save')
+
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw)
+        self.course_ids.choices = [(c.id, f'{c.code} – {c.title}')
+                                   for c in Course.query.order_by(Course.code)]
 
 @sections_bp.route('/')
 @login_required
@@ -52,6 +61,7 @@ def add_section():
 
         s = Section(name=form.name.data, program=form.program.data,
                     semester=form.semester.data, strength=form.strength.data)
+        s.courses = Course.query.filter(Course.id.in_(form.course_ids.data or [])).all()
         db.session.add(s); db.session.commit()
         flash(f'Section {s.name} added.','success')
         return redirect(url_for('sections.list_sections'))
@@ -63,6 +73,8 @@ def add_section():
 def edit_section(id):
     s = db.get_or_404(Section, id)
     form = SectionForm(obj=s)
+    if request.method == 'GET':
+        form.course_ids.data = [c.id for c in s.courses]
     if form.validate_on_submit():
         existing_section = Section.query.filter_by(
             name=form.name.data, 
@@ -76,6 +88,7 @@ def edit_section(id):
 
         s.name=form.name.data; s.program=form.program.data
         s.semester=form.semester.data; s.strength=form.strength.data
+        s.courses = Course.query.filter(Course.id.in_(form.course_ids.data or [])).all()
         db.session.commit(); flash('Section updated.','success')
         return redirect(url_for('sections.list_sections'))
     return render_template('sections/form.html',form=form,title='Edit Section')

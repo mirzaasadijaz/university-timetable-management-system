@@ -42,6 +42,14 @@ MATRIX = [
     ('POST', '/teachers/{teacher}/delete', SUPER),
     ('POST', '/departments/{dept}/delete', SUPER),
     ('POST', '/users/{victim}/delete', SUPER),
+    ('GET', '/schedules/generate', ADMINS),
+    ('POST', '/schedules/publish-drafts', ADMINS),
+    ('GET', '/reports/workload', MANAGERS),
+    ('GET', '/reports/workload.csv', MANAGERS),
+    ('GET', '/reports/workload.pdf', MANAGERS),
+    ('GET', '/reports/clashes.csv', MANAGERS),
+    ('GET', '/reports/clashes.pdf', MANAGERS),
+    ('GET', '/reports/timetable.pdf', ALL),
 ]
 
 

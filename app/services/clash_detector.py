@@ -14,8 +14,10 @@ from sqlalchemy import or_
 from app import db
 from app.models.room import Room
 from app.models.schedule import ClassTimeSchedule
+from app.models.course import Course
 from app.models.section import Section
-from app.models.timeslot import TimeSlot
+from app.models.teacher import Teacher
+from app.models.timeslot import TimeSlot, DAYS
 
 #: Conflict categories in the order they are shown to users.
 KINDS = ('duplicate', 'teacher', 'room', 'section', 'time_slot')
@@ -26,7 +28,11 @@ KIND_LABELS = {
     'room':      'Room',
     'section':   'Class / section',
     'time_slot': 'Invalid time slot',
+    'database':  'Database',
 }
+
+#: Days offered by the weekly grid and used for suggestions / generation.
+WEEK_DAYS = ('Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday')
 
 INACTIVE_STATUSES = ('archived',)
 
@@ -112,6 +118,16 @@ class ClashDetector:
                     f'Room {room.room_number} seats {room.capacity}, but section '
                     f'{section.label} has {section.strength} students.')
 
+        teacher = db.session.get(Teacher, teacher_id) if teacher_id else None
+        if teacher is not None and teacher.max_hours_per_week:
+            current = sum(e.time_slot.duration_minutes for e in teacher.active_entries()
+                          if e.id != exclude_id)
+            total = current + slot.duration_minutes
+            if total > teacher.max_hours_per_week * 60:
+                result.warnings.append(
+                    f'{teacher.full_name} would teach {total / 60:g} hours per week, above '
+                    f'the cap of {teacher.max_hours_per_week} hours.')
+
         q = (ClashDetector._active_entries()
              .join(TimeSlot, ClassTimeSchedule.time_slot_id == TimeSlot.id)
              .filter(TimeSlot.day == slot.day)
@@ -144,6 +160,66 @@ class ClashDetector:
                            f'Section {e.section.label} already has {e.course.code} '
                            f'with {e.teacher.full_name} {where}.')
         return result
+
+    @staticmethod
+    def suggest(teacher_id, room_id, section_id, time_slot_id, course_id=None,
+                exclude_id=None, limit=6):
+        """Resolution suggestions (SRS F-CDE-06).
+
+        * ``slots``: other time slots where the teacher, the section and the
+          chosen room are all free (picking one resolves every clash), with
+          slots on the same day first;
+        * ``rooms``: rooms free at the chosen slot that are available, large
+          enough for the section and of the same type as the chosen room (a
+          lab for a lab course).
+        """
+        from app.services.occupancy import Occupancy
+
+        occ = Occupancy.from_db(exclude_id=exclude_id)
+        slot = db.session.get(TimeSlot, time_slot_id) if time_slot_id else None
+        room = db.session.get(Room, room_id) if room_id else None
+        section = db.session.get(Section, section_id) if section_id else None
+        course = db.session.get(Course, course_id) if course_id else None
+
+        def day_rank(s):
+            return DAYS.index(s.day) if s.day in DAYS else 99
+
+        out = {'slots': [], 'rooms': []}
+        slots = [s for s in TimeSlot.query.all() if s.is_valid_range and s.day in WEEK_DAYS]
+        if slot is not None:
+            slots.sort(key=lambda s: (s.day != slot.day, abs(s.duration_minutes - slot.duration_minutes),
+                                      day_rank(s), s.start_time))
+        else:
+            slots.sort(key=lambda s: (day_rank(s), s.start_time))
+        for s in slots:
+            if slot is not None and s.id == slot.id:
+                continue
+            if occ.all_free(s, teacher_id, room_id, section_id):
+                out['slots'].append({'id': s.id, 'label': s.display, 'day': s.day})
+                if len(out['slots']) >= limit:
+                    break
+
+        if slot is not None and slot.is_valid_range:
+            wanted_type = 'lab' if course is not None and course.course_type == 'lab' else (
+                room.room_type if room is not None else None)
+            need = section.strength if section is not None else 0
+            rooms = Room.query.filter(Room.is_available.is_(True)).order_by(
+                Room.capacity, Room.building, Room.room_number).all()
+            for r in rooms:
+                if room is not None and r.id == room.id:
+                    continue
+                if wanted_type and r.room_type != wanted_type:
+                    continue
+                if need and r.capacity and r.capacity < need:
+                    continue
+                if occ.is_free('room', r.id, slot):
+                    out['rooms'].append({
+                        'id': r.id, 'building': r.building or 'Unassigned',
+                        'label': f'{r.room_number}{f" ({r.building})" if r.building else ""}'
+                                 f' · {r.room_type} · {r.capacity} seats'})
+                    if len(out['rooms']) >= limit:
+                        break
+        return out
 
     @staticmethod
     def check_all(teacher_id, room_id, section_id, time_slot_id,

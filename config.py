@@ -42,6 +42,33 @@ class Config:
     REMEMBER_COOKIE_DURATION = timedelta(days=7)
     PERMANENT_SESSION_LIFETIME = timedelta(hours=8)
 
+    # Login lockout / rate limiting (SRS F-AUTH01: 5 attempts, 15 minutes).
+    LOGIN_MAX_ATTEMPTS = int(os.environ.get('LOGIN_MAX_ATTEMPTS', 5))
+    LOGIN_LOCKOUT_MINUTES = int(os.environ.get('LOGIN_LOCKOUT_MINUTES', 15))
+    LOGIN_IP_MAX_ATTEMPTS = int(os.environ.get('LOGIN_IP_MAX_ATTEMPTS', 20))
+    RESET_MAX_REQUESTS = int(os.environ.get('RESET_MAX_REQUESTS', 5))
+
+    # Number of reverse proxies in front of the app whose X-Forwarded-For /
+    # X-Forwarded-Proto headers should be trusted (0 = trust none).
+    TRUST_PROXY_HEADERS = int(os.environ.get('TRUST_PROXY_HEADERS', 0))
+
+    # Password reset email (SRS F-AUTH03/04).
+    PASSWORD_RESET_MAX_AGE = int(os.environ.get('PASSWORD_RESET_MAX_AGE', 3600))  # seconds
+    # Public address used in emailed links, e.g. https://timetable.example.edu
+    # Links are never built from the request's Host header.
+    APP_BASE_URL = (os.environ.get('APP_BASE_URL') or '').rstrip('/') or None
+    MAIL_SERVER = os.environ.get('MAIL_SERVER')
+    MAIL_PORT = int(os.environ.get('MAIL_PORT', 587))
+    MAIL_USE_TLS = _bool_env('MAIL_USE_TLS', True)
+    MAIL_USE_SSL = _bool_env('MAIL_USE_SSL', False)
+    MAIL_USERNAME = os.environ.get('MAIL_USERNAME')
+    MAIL_PASSWORD = os.environ.get('MAIL_PASSWORD')
+    MAIL_DEFAULT_SENDER = os.environ.get('MAIL_DEFAULT_SENDER', 'CTMS <no-reply@localhost>')
+    MAIL_BACKEND = os.environ.get('MAIL_BACKEND') or 'console'
+
+    # Institution name printed on PDF timetables.
+    INSTITUTION_NAME = os.environ.get('INSTITUTION_NAME', 'University Timetable')
+
     DEBUG = False
     TESTING = False
 
@@ -71,6 +98,9 @@ class ProductionConfig(Config):
     SESSION_COOKIE_SECURE = _bool_env('SESSION_COOKIE_SECURE', True)
     REMEMBER_COOKIE_SECURE = _bool_env('SESSION_COOKIE_SECURE', True)
     PREFERRED_URL_SCHEME = 'https'
+    # Send real email only when an SMTP server is configured.
+    MAIL_BACKEND = os.environ.get('MAIL_BACKEND') or (
+        'smtp' if os.environ.get('MAIL_SERVER') else 'disabled')
 
     @classmethod
     def init_app(cls, app):
@@ -84,6 +114,15 @@ class ProductionConfig(Config):
             raise RuntimeError('DATABASE_URL must be set in production.')
         if app.debug:
             raise RuntimeError('Debug mode must be disabled in production.')
+        if app.config['MAIL_BACKEND'] not in ('smtp', 'disabled'):
+            raise RuntimeError('MAIL_BACKEND must be "smtp" or "disabled" in production.')
+        if app.config['MAIL_BACKEND'] == 'smtp':
+            if not app.config.get('MAIL_SERVER'):
+                raise RuntimeError('MAIL_SERVER must be set when MAIL_BACKEND=smtp.')
+            if not app.config.get('APP_BASE_URL'):
+                raise RuntimeError(
+                    'APP_BASE_URL (e.g. https://timetable.example.edu) must be set when '
+                    'password reset email is enabled, so reset links point to your site.')
 
 
 class TestingConfig(Config):
@@ -92,6 +131,9 @@ class TestingConfig(Config):
     SQLALCHEMY_DATABASE_URI = os.environ.get('TEST_DATABASE_URL', 'sqlite:///:memory:')
     WTF_CSRF_ENABLED = False
     BCRYPT_LOG_ROUNDS = 4  # fast hashing for tests only
+    MAIL_BACKEND = 'memory'
+    MAIL_SEND_SYNC = True
+    APP_BASE_URL = 'http://ctms.test'
 
 
 config = {

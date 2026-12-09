@@ -34,3 +34,40 @@ jobs:
           else:
               raise SystemExit('production started without SECRET_KEY')
           PY
+
+  pytest-postgres:
+    # Same suite against PostgreSQL, including the database conflict
+    # safeguards (triggers, partial indexes, concurrent publish race).
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: ctms_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    env:
+      CTMS_TEST_DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/ctms_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+      - name: Run tests on PostgreSQL
+        run: python -m pytest -q
+      - name: Migrations apply cleanly to an empty PostgreSQL database
+        env:
+          APP_CONFIG: development
+          SECRET_KEY: ci-only
+          FLASK_APP: run.py
+          DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/ctms_test
+        run: |
+          flask upgrade-db
+          flask db check
+          flask db-safeguards --check

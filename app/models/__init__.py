@@ -9,3 +9,4 @@ from app.models.room       import Room        # noqa: F401
 from app.models.timeslot   import TimeSlot    # noqa: F401
 from app.models.section    import Section     # noqa: F401
 from app.models.schedule   import ClassTimeSchedule  # noqa: F401
+from app.models.login_throttle import LoginThrottle  # noqa: F401

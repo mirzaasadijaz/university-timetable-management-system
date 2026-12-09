@@ -1,10 +1,14 @@
 from flask import Blueprint, render_template, redirect, url_for, flash, request
 from flask_login import login_required, current_user
 from flask_wtf import FlaskForm
-from wtforms import SelectField, SubmitField
-from wtforms.validators import DataRequired
-from sqlalchemy.exc import SQLAlchemyError
+import hashlib
+
+from wtforms import (BooleanField, HiddenField, IntegerField, SelectField,
+                     SelectMultipleField, SubmitField)
+from wtforms.validators import DataRequired, NumberRange, Optional
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from app import db
+from app.models.constraints import is_conflict_error
 from app.models.schedule  import ClassTimeSchedule
 from app.models.teacher   import Teacher
 from app.models.course    import Course
@@ -85,6 +89,17 @@ def _save_entry(form, entry=None):
     entry.semester_label = f"{section.semester} Semester"
     try:
         db.session.commit()
+    except IntegrityError as exc:
+        db.session.rollback()
+        if is_conflict_error(exc):
+            # Another change was saved at the same moment; the database's own
+            # safeguard refused this one.
+            result.add('database', 'The database refused this change because it clashes with '
+                                   'a published entry that was saved in the meantime. '
+                                   'Reload and check again.')
+        else:
+            result.add('database', 'The entry could not be saved. Please try again.')
+        return None, result
     except SQLAlchemyError:
         db.session.rollback()
         result.add('database', 'The entry could not be saved. Please try again.')
@@ -217,7 +232,8 @@ def edit_schedule(id):
     elif request.method == 'POST':
         flash('Please correct the highlighted fields.', 'danger')
     return render_template('schedules/form.html', form=form, title='Edit Schedule',
-                           clashes=clashes, warnings=warnings, labels=KIND_LABELS)
+                           clashes=clashes, warnings=warnings, labels=KIND_LABELS,
+                           entry_id=s.id)
 
 @schedules_bp.route('/<int:id>/delete', methods=['POST'])
 @login_required
@@ -239,7 +255,16 @@ def publish_schedule(id):
         reasons = ' '.join(m for msgs in result.errors.values() for m in msgs)
         flash(f'Entry not published: it conflicts with the schedule. {reasons}', 'danger')
         return redirect(url_for('schedules.list_schedules'))
-    s.status = 'published'; db.session.commit()
+    s.status = 'published'
+    try:
+        db.session.commit()
+    except IntegrityError as exc:
+        db.session.rollback()
+        if not is_conflict_error(exc):
+            raise
+        flash('Entry not published: the database refused it because it clashes with '
+              'another published entry.', 'danger')
+        return redirect(url_for('schedules.list_schedules'))
     flash('Entry published.','success')
     return redirect(url_for('schedules.list_schedules'))
 
@@ -354,3 +379,102 @@ def timetable_grid():
         sections=sections, teachers=teachers, semesters=semesters,
         sel_section=section_id, sel_teacher=teacher_id if teacher_id != -1 else None, sel_semester=semester_val,
         sel_time=time_filter) 
+
+
+# ---------------------------------------------------------------------------
+# Automatic timetable generation
+# ---------------------------------------------------------------------------
+
+class GenerateForm(FlaskForm):
+    section_ids    = SelectMultipleField('Sections', coerce=int)
+    replace_drafts = BooleanField('Replace existing draft entries of these sections')
+    seed           = IntegerField('Variation', default=0,
+                                  validators=[Optional(), NumberRange(0, 1_000_000)])
+    fingerprint    = HiddenField()
+
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw)
+        self.section_ids.choices = [
+            (s.id, f'{s.label} ({len(s.courses)} course{"s" if len(s.courses) != 1 else ""})')
+            for s in Section.query.order_by(Section.program, Section.semester, Section.name)]
+
+
+def _fingerprint(plan):
+    raw = '|'.join(f'{p.section.id}:{p.course.id}:{p.teacher.id}:{p.room.id}:{p.slot.id}'
+                   for p in plan.placements) + f'#{sorted(plan.replaced_drafts)}'
+    return hashlib.sha256(raw.encode()).hexdigest()[:32]
+
+
+@schedules_bp.route('/generate', methods=['GET', 'POST'])
+@login_required
+@role_required('super_admin', 'admin')
+def generate():
+    from app.services.timetable_generator import TimetableGenerator
+
+    form = GenerateForm()
+    if request.method == 'GET':
+        form.section_ids.data = [s.id for s in Section.query if s.courses]
+    plan = None
+    if form.validate_on_submit():
+        action = request.form.get('action', 'preview')
+        if action == 'variation':
+            form.seed.data = (form.seed.data or 0) + 1
+        gen = TimetableGenerator(section_ids=form.section_ids.data or None,
+                                 replace_drafts=form.replace_drafts.data,
+                                 seed=form.seed.data or 0)
+        plan = gen.generate()
+        fp = _fingerprint(plan)
+        if action == 'apply':
+            if not plan.placements:
+                flash('There is nothing to save.', 'info')
+            elif form.fingerprint.data != fp:
+                flash('The schedule changed since the preview, so the plan below was worked out '
+                      'again. Review it and save again.', 'warning')
+            else:
+                created, problems = TimetableGenerator.apply(plan, user_id=current_user.id)
+                if problems:
+                    flash('Nothing was saved: ' + ' '.join(problems[:5]), 'danger')
+                else:
+                    msg = f'{len(created)} draft entries created.'
+                    if plan.replaced_drafts:
+                        msg += f' {len(plan.replaced_drafts)} earlier drafts were replaced.'
+                    flash(msg + ' Review them, then publish.', 'success')
+                    return redirect(url_for('schedules.list_schedules'))
+        form.fingerprint.data = fp
+    elif request.method == 'POST':
+        flash('Please correct the highlighted fields.', 'danger')
+    return render_template('schedules/generate.html', form=form, plan=plan)
+
+
+@schedules_bp.route('/publish-drafts', methods=['POST'])
+@login_required
+@role_required('super_admin', 'admin')
+def publish_drafts():
+    """Publish every draft that does not conflict with the schedule."""
+    published, skipped = 0, []
+    drafts = ClassTimeSchedule.query.filter_by(status='draft').order_by(ClassTimeSchedule.id).all()
+    for e in drafts:
+        result = ClashDetector.validate(e.teacher_id, e.room_id, e.section_id, e.time_slot_id,
+                                        course_id=e.course_id, exclude_id=e.id)
+        if result:
+            skipped.append(e.id)
+            continue
+        e.status = 'published'
+        try:
+            db.session.commit()
+        except IntegrityError as exc:
+            db.session.rollback()
+            if not is_conflict_error(exc):
+                raise
+            skipped.append(e.id)
+            continue
+        published += 1
+    if published:
+        flash(f'{published} draft entries published.', 'success')
+    if skipped:
+        flash(f'{len(skipped)} drafts were not published because they conflict with the '
+              f'schedule (entries {", ".join(f"#{i}" for i in skipped[:10])}'
+              f'{"…" if len(skipped) > 10 else ""}). See the conflict report.', 'warning')
+    if not drafts:
+        flash('There are no draft entries.', 'info')
+    return redirect(url_for('schedules.list_schedules'))

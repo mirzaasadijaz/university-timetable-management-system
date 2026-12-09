@@ -1,0 +1,39 @@
+# Self-hosted deployment: the app plus PostgreSQL on one machine.
+#
+#   cp .env.example .env      # set SECRET_KEY, POSTGRES_PASSWORD, APP_BASE_URL, MAIL_*
+#   docker compose up -d --build
+#   docker compose exec web flask create-admin
+#
+# Put an HTTPS reverse proxy (Caddy, nginx, Traefik) in front of port 8000 and
+# set TRUST_PROXY_HEADERS=1 so login rate limiting sees real client addresses.
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ctms
+      POSTGRES_USER: ctms
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - ctms-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ctms -d ctms"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  web:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      APP_CONFIG: production
+      DATABASE_URL: postgresql+psycopg://ctms:${POSTGRES_PASSWORD}@db:5432/ctms
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8000:8000"   # only reachable through the reverse proxy on this host
+
+volumes:
+  ctms-db:

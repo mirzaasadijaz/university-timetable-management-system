@@ -34,15 +34,25 @@ COURSES = [
     ('MTH110', 'Calculus I', 3, 'theory', 'MATH'),
     ('MTH210', 'Linear Algebra', 3, 'theory', 'MATH'),
     ('MGT120', 'Principles of Management', 3, 'theory', 'MGT'),
+    # Not yet scheduled: left for the automatic generator to place.
+    ('CS201L', 'Data Structures Lab', 1, 'lab', 'COMP'),
+    ('ENG101', 'Communication Skills', 2, 'theory', 'MGT'),
+    ('MGT220', 'Organisational Behaviour', 3, 'theory', 'MGT'),
 ]
 
-# (employee code, name, designation, department code, username or None)
+# (employee code, name, designation, department code, username or None,
+#  max hours per week, courses the teacher may teach)
 TEACHERS = [
-    ('EMP-1001', 'Dr. Amina Rahimi', 'Associate Professor', 'COMP', 'demo_teacher'),
-    ('EMP-1002', 'Mr. Daniel Okafor', 'Lecturer', 'COMP', None),
-    ('EMP-1003', 'Ms. Sara Lindqvist', 'Assistant Professor', 'COMP', None),
-    ('EMP-1004', 'Dr. Kenji Watanabe', 'Professor', 'MATH', None),
-    ('EMP-1005', 'Ms. Leila Haddad', 'Senior Lecturer', 'MGT', None),
+    ('EMP-1001', 'Dr. Amina Rahimi', 'Associate Professor', 'COMP', 'demo_teacher', 12,
+     ['CS101', 'CS201', 'CS301']),
+    ('EMP-1002', 'Mr. Daniel Okafor', 'Lecturer', 'COMP', None, 15,
+     ['CS101L', 'CS201', 'CS201L']),
+    ('EMP-1003', 'Ms. Sara Lindqvist', 'Assistant Professor', 'COMP', None, 12,
+     ['SE310', 'CS301', 'CS201L']),
+    ('EMP-1004', 'Dr. Kenji Watanabe', 'Professor', 'MATH', None, 12,
+     ['MTH110', 'MTH210']),
+    ('EMP-1005', 'Ms. Leila Haddad', 'Senior Lecturer', 'MGT', None, 12,
+     ['MGT120', 'MGT220', 'ENG101']),
 ]
 
 # (room number, floor, building, capacity, type)
@@ -51,6 +61,7 @@ ROOMS = [
     ('A-102', 'Ground', 'Block A', 45, 'classroom'),
     ('A-201', 'First', 'Block A', 80, 'auditorium'),
     ('B-Lab1', 'First', 'Block B', 35, 'lab'),
+    ('B-Lab2', 'First', 'Block B', 45, 'lab'),
     ('B-105', 'Ground', 'Block B', 40, 'seminar'),
 ]
 
@@ -61,6 +72,14 @@ SECTIONS = [
     ('A', 'BS Software Engineering', 5, 38),
     ('A', 'BBA', 2, 55),
 ]
+
+# Courses each section takes (by index into SECTIONS).
+SECTION_COURSES = {
+    0: ['CS101', 'CS101L', 'MTH110', 'ENG101'],
+    1: ['CS201', 'CS201L', 'MTH210'],
+    2: ['SE310', 'CS301'],
+    3: ['MGT120', 'MGT220', 'MTH210', 'ENG101'],
+}
 
 PERIODS = [('08:30', '10:00'), ('10:00', '11:30'), ('11:30', '13:00'), ('14:00', '15:30')]
 DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday']
@@ -135,9 +154,10 @@ def seed_demo(with_conflicts=False, password=None):
     db.session.add_all(courses.values())
 
     teachers = {}
-    for emp, name, designation, dept, username in TEACHERS:
+    for emp, name, designation, dept, username, cap, teach in TEACHERS:
         teachers[emp] = Teacher(employee_code=emp, full_name=name, designation=designation,
-                                department=depts[dept],
+                                department=depts[dept], max_hours_per_week=cap,
+                                courses=[courses[c] for c in teach],
                                 user=users.get(username) if username else None)
     db.session.add_all(teachers.values())
 
@@ -148,6 +168,8 @@ def seed_demo(with_conflicts=False, password=None):
     db.session.add_all(rooms.values())
 
     sections = [Section(name=n, program=p, semester=s, strength=st) for n, p, s, st in SECTIONS]
+    for idx, codes in SECTION_COURSES.items():
+        sections[idx].courses = [courses[c] for c in codes]
     db.session.add_all(sections)
 
     slots = {}

@@ -103,6 +103,21 @@ content %}
 {% endif %} {% endif %} {# ── TEACHER VIEW ── #} {% if current_user.role ==
 'teacher' %}
 <h4>My Schedule</h4>
+{% if my_load %}
+<div class='card shadow-sm mb-3' id='my-load'>
+  <div class='card-body py-2'>
+    <div class='fw-semibold'>Weekly teaching load:
+      {{ '%g'|format(my_load.published_hours) }} hours published{% if my_load.cap_hours %} of a {{ my_load.cap_hours }}-hour cap{% endif %}.
+    </div>
+    {% if my_load.cap_hours %}
+    <div class='progress mt-1' role='progressbar' aria-label='Weekly load' aria-valuenow='{{ my_load.published_hours }}' aria-valuemin='0' aria-valuemax='{{ my_load.cap_hours }}' style='height: .6rem'>
+      <div class='progress-bar {{ "bg-danger" if my_load.published_minutes > my_load.cap_hours * 60 else "bg-success" }}' style='width: {{ [100, 100 * my_load.published_minutes / (my_load.cap_hours * 60)]|min|round(1) }}%'></div>
+    </div>
+    {% endif %}
+  </div>
+</div>
+<a href='{{ url_for("reports.timetable_pdf_view") }}' class='btn btn-sm btn-outline-danger mb-3'><i class='bi bi-filetype-pdf' aria-hidden='true'></i> Download my timetable (PDF)</a>
+{% endif %}
 {% if my_schedule %}
 <div class="table-responsive">
   <table class="table table-bordered table-hover">

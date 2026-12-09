@@ -13,6 +13,8 @@
       <div class='card-body d-flex flex-column gap-2'>
         <a href='{{ url_for("import_export.export_schedule_csv") }}' class='btn btn-outline-success'><i class='bi bi-filetype-csv'></i> Download CSV</a>
         <a href='{{ url_for("import_export.export_schedule_excel") }}' class='btn btn-outline-primary'><i class='bi bi-file-earmark-spreadsheet'></i> Download Excel</a>
+        <a href='{{ url_for("reports.timetable_pdf_view") }}' class='btn btn-outline-danger'><i class='bi bi-filetype-pdf'></i> Printable PDF (published)</a>
+        <p class='small text-muted mb-0'>For one section, teacher or room, filter the timetable grid and use its PDF button.</p>
       </div>
     </div>
   </div>
