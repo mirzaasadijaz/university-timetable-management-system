@@ -1,43 +1,58 @@
 {% extends 'base.html' %}
-{% block title %}Clash Report{% endblock %}
+{% block title %}Conflict Report{% endblock %}
 {% block content %}
-<div class='d-flex justify-content-between align-items-center mb-3'>
-  <h3><i class='bi bi-exclamation-triangle'></i> Clash Detection Report</h3>
+<div class='d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3'>
+  <h3 class='mb-0'><i class='bi bi-exclamation-triangle' aria-hidden='true'></i> Conflict Detection Report</h3>
   <span class='badge fs-6 {{ "bg-danger" if total > 0 else "bg-success" }}'>
-    {{ total }} total clash(es)
+    {{ total }} conflict{{ '' if total == 1 else 's' }}
   </span>
 </div>
+<p class='text-muted small'>
+  Scans every draft and published entry. Two entries conflict when they share a teacher,
+  room or section on the same day and their times overlap (back-to-back slots such as
+  09:00–10:00 and 10:00–11:00 are allowed).
+</p>
 
 {% if total == 0 %}
-<div class='alert alert-success'><i class='bi bi-check-circle-fill'></i> No clashes detected. Schedule is clean!</div>
+<div class='alert alert-success'><i class='bi bi-check-circle-fill' aria-hidden='true'></i> No conflicts detected. The schedule is clean.</div>
 {% else %}
 
-{% for clash_type, pairs in clashes.items() %}
-{% if pairs %}
-<div class='card mb-4 border-danger'>
+<div class='d-flex flex-wrap gap-2 mb-3'>
+  {% for kind, items in clashes.items() if items %}
+  <a href='#kind-{{ kind }}' class='btn btn-sm btn-outline-danger'>{{ labels[kind] }} <span class='badge bg-danger'>{{ items|length }}</span></a>
+  {% endfor %}
+</div>
+
+{% for kind, items in clashes.items() %}
+{% if items %}
+<div class='card mb-4 border-danger' id='kind-{{ kind }}'>
   <div class='card-header bg-danger text-white'>
-    <i class='bi bi-x-circle'></i> {{ clash_type|capitalize }} Clashes ({{ pairs|length }})
+    <i class='bi bi-x-circle' aria-hidden='true'></i> {{ labels[kind] }} conflicts ({{ items|length }})
   </div>
   <div class='table-responsive'>
-    <table class='table table-sm mb-0'>
+    <table class='table table-sm align-middle mb-0'>
       <thead class='table-light'>
-        <tr><th>Entry 1</th><th>Entry 2</th><th>Conflict</th></tr>
+        <tr><th scope='col'>Entry 1</th><th scope='col'>Entry 2</th><th scope='col'>Why it conflicts</th>
+          {% if current_user.is_admin_or_above %}<th scope='col'>Fix</th>{% endif %}</tr>
       </thead>
       <tbody>
-        {% for a, b in pairs %}
-        <tr class='table-danger'>
+        {% for c in items %}
+        <tr>
+          {% for e in [c.a, c.b] %}
           <td>
-            {{ a.teacher.full_name }}<br>
-            <small>{{ a.course.code }} | {{ a.room.room_number }} | {{ a.section.name }}</small>
+            {% if e %}
+            <strong>{{ e.course.code }}</strong> · {{ e.teacher.full_name }}<br>
+            <small class='text-muted'>{{ e.time_slot.display }} · Room {{ e.room.room_number }} · {{ e.section.label }} · {{ e.status }}</small>
+            {% else %}<span class='text-muted'>—</span>{% endif %}
           </td>
-          <td>
-            {{ b.teacher.full_name }}<br>
-            <small>{{ b.course.code }} | {{ b.room.room_number }} | {{ b.section.name }}</small>
+          {% endfor %}
+          <td class='text-danger'>{{ c.message }}</td>
+          {% if current_user.is_admin_or_above %}
+          <td class='text-nowrap'>
+            <a class='btn btn-sm btn-outline-secondary' href='{{ url_for("schedules.edit_schedule", id=c.a.id) }}'>Edit #{{ c.a.id }}</a>
+            {% if c.b %}<a class='btn btn-sm btn-outline-secondary' href='{{ url_for("schedules.edit_schedule", id=c.b.id) }}'>Edit #{{ c.b.id }}</a>{% endif %}
           </td>
-          <td class='fw-semibold text-danger'>
-            {{ a.time_slot.display }}<br>
-            <small>Same {{ clash_type }}</small>
-          </td>
+          {% endif %}
         </tr>
         {% endfor %}
       </tbody>

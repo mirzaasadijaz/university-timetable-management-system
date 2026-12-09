@@ -1,18 +1,23 @@
 {% macro render_field(field) %}
+{% set invalid = ' is-invalid' if field.errors else '' %}
+{% set extra = {'aria-invalid': 'true', 'aria-describedby': field.id ~ '-errors'} if field.errors else {} %}
 <div class='mb-3'>
   {{ field.label(class='form-label fw-semibold') }}
   {% if field.type == 'BooleanField' %}
     <div class='form-check'>
-      {{ field(class='form-check-input') }}
+      {{ field(class='form-check-input' ~ invalid, **extra) }}
     </div>
   {% elif field.type == 'SelectField' %}
-    {{ field(class='form-select') }}
+    {{ field(class='form-select' ~ invalid, **extra) }}
   {% else %}
-    {{ field(class='form-control') }}
+    {{ field(class='form-control' ~ invalid, **extra) }}
   {% endif %}
-  {% for error in field.errors %}
-    <div class='text-danger small'>{{ error }}</div>
-  {% endfor %}
+  {% if field.description %}<div class='form-text'>{{ field.description }}</div>{% endif %}
+  {% if field.errors %}
+  <div id='{{ field.id }}-errors' class='invalid-feedback d-block'>
+    {% for error in field.errors %}<div>{{ error }}</div>{% endfor %}
+  </div>
+  {% endif %}
 </div>
 {% endmacro %}
 

@@ -2,7 +2,7 @@ from flask import Blueprint, render_template, redirect, url_for, flash, request
 from flask_login import login_required
 from flask_wtf import FlaskForm
 from wtforms import StringField, IntegerField, SubmitField, SelectField 
-from wtforms.validators import DataRequired, Length, NumberRange
+from wtforms.validators import DataRequired, InputRequired, Length, NumberRange
 from app import db
 from app.models.section   import Section
 from app.utils.decorators import role_required
@@ -20,7 +20,7 @@ class SectionForm(FlaskForm):
         (10, '10th Semester'), (11, '11th Semester'), (12, '12th Semester')
     ], default=1)
     
-    strength = IntegerField('Strength',    validators=[NumberRange(0,500)], default=0)
+    strength = IntegerField('Strength',    validators=[InputRequired(), NumberRange(0,500)], default=0)
     submit   = SubmitField('Save')
 
 @sections_bp.route('/')
@@ -61,7 +61,7 @@ def add_section():
 @login_required
 @role_required('super_admin','admin')
 def edit_section(id):
-    s = Section.query.get_or_404(id)
+    s = db.get_or_404(Section, id)
     form = SectionForm(obj=s)
     if form.validate_on_submit():
         existing_section = Section.query.filter_by(
@@ -84,7 +84,7 @@ def edit_section(id):
 @login_required
 @role_required('super_admin')
 def delete_section(id):
-    s = Section.query.get_or_404(id)
+    s = db.get_or_404(Section, id)
     if s.schedules.count():
         flash('Cannot delete: section has schedule entries.','danger')
         return redirect(url_for('sections.list_sections'))

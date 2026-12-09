@@ -13,7 +13,7 @@ courses_bp = Blueprint('courses', __name__)
 class CourseForm(FlaskForm):
     code          = StringField('Code', validators=[DataRequired(), Length(max=20)])
     title         = StringField('Title', validators=[DataRequired(), Length(max=120)])
-    credit_hours  = IntegerField('Credit Hours', validators=[NumberRange(1,6)], default=3)
+    credit_hours  = IntegerField('Credit Hours', validators=[DataRequired(), NumberRange(1,6)], default=3)
     course_type   = SelectField('Type', choices=[
         ('theory','Theory'),('lab','Lab'),('seminar','Seminar')])
     department_id = SelectField('Department', coerce=int)
@@ -40,10 +40,10 @@ def list_courses():
 def add_course():
     form = CourseForm()
     if form.validate_on_submit():
-        if Course.query.filter_by(code=form.code.data).first():
+        if Course.query.filter_by(code=form.code.data.strip()).first():
             flash('Course code already exists.','danger')
             return render_template('courses/form.html',form=form,title='Add Course')
-        c = Course(code=form.code.data, title=form.title.data,
+        c = Course(code=form.code.data.strip(), title=form.title.data.strip(),
                    credit_hours=form.credit_hours.data, course_type=form.course_type.data,
                    department_id=form.department_id.data or None)
         db.session.add(c); db.session.commit()
@@ -55,10 +55,15 @@ def add_course():
 @login_required
 @role_required('super_admin','admin')
 def edit_course(id):
-    c = Course.query.get_or_404(id)
+    c = db.get_or_404(Course, id)
     form = CourseForm(obj=c)
+    if request.method == 'GET':
+        form.department_id.data = c.department_id or 0
     if form.validate_on_submit():
-        c.code=form.code.data; c.title=form.title.data
+        if Course.query.filter(Course.code == form.code.data.strip(), Course.id != c.id).first():
+            flash('Course code already exists.','danger')
+            return render_template('courses/form.html',form=form,title='Edit Course')
+        c.code=form.code.data.strip(); c.title=form.title.data.strip()
         c.credit_hours=form.credit_hours.data; c.course_type=form.course_type.data
         c.department_id=form.department_id.data or None
         db.session.commit(); flash('Course updated.','success')
@@ -69,7 +74,7 @@ def edit_course(id):
 @login_required
 @role_required('super_admin')
 def delete_course(id):
-    c = Course.query.get_or_404(id)
+    c = db.get_or_404(Course, id)
     if c.schedule_entries:
         flash('Cannot delete: course has schedule entries.','danger')
         return redirect(url_for('courses.list_courses'))

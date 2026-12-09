@@ -6,16 +6,25 @@
 <div class='row justify-content-center'>
   <div class='col-lg-10 col-xl-8'>
     
-    {# Clashes Alert #}
+    {# Conflict report for the submitted entry #}
     {% if clashes %}
-    <div class='alert alert-danger shadow-sm alert-dismissible fade show' role='alert'>
-      <strong><i class='bi bi-exclamation-triangle-fill me-2'></i> Clashes detected:</strong>
-      <ul class='mb-0 mt-2'>
-        {% for k,msg in clashes.items() %}
-          <li><strong>{{ k|upper }}:</strong> {{ msg }}</li>
+    <div class='alert alert-danger shadow-sm' role='alert' id='conflict-report'>
+      <h6 class='alert-heading fw-bold mb-2'>
+        <i class='bi bi-exclamation-triangle-fill me-2' aria-hidden='true'></i>Not saved: scheduling conflicts found
+      </h6>
+      <ul class='mb-0'>
+        {% for kind, messages in clashes.items() %}
+          {% for msg in messages %}
+          <li><strong>{{ labels.get(kind, kind|title) }}:</strong> {{ msg }}</li>
+          {% endfor %}
         {% endfor %}
       </ul>
-      <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+      <p class='small mb-0 mt-2'>Choose a different teacher, room, section or time slot, then check again.</p>
+    </div>
+    {% endif %}
+    {% if warnings %}
+    <div class='alert alert-warning shadow-sm' role='status'>
+      {% for w in warnings %}<div><i class='bi bi-info-circle me-1' aria-hidden='true'></i>{{ w }}</div>{% endfor %}
     </div>
     {% endif %}
 

@@ -14,7 +14,7 @@ dashboard_bp = Blueprint('dashboard', __name__)
 def index():
     role = current_user.role
     clashes = ClashDetector.get_all_clashes()
-    clash_count = sum(len(v) for v in clashes.values())
+    clash_count = ClashDetector.count(clashes)
     stats = {
         'teachers':  Teacher.query.count(), 
         'rooms':     Room.query.count(),

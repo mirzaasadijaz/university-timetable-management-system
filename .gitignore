@@ -8,3 +8,5 @@ __pycache__/
 instance/
 migrations/
 *.egg-info/
+.pytest_cache/
+.coverage

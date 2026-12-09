@@ -16,7 +16,7 @@ class RoomForm(FlaskForm):
         ('Second','2nd'),('Third','3rd'),
         ('Fourth','4th'),('Fifth','5th')])
     building     = StringField('Building',    validators=[Length(max=80)])
-    capacity     = IntegerField('Capacity',   validators=[NumberRange(1,2000)], default=40)
+    capacity     = IntegerField('Capacity',   validators=[DataRequired(), NumberRange(1,2000)], default=40)
     room_type    = SelectField('Type', choices=[
         ('classroom','Classroom'),('lab','Lab'),
         ('seminar','Seminar Room'),('auditorium','Auditorium')])
@@ -34,13 +34,23 @@ def list_rooms():
     rooms = q.order_by(Room.building,Room.floor,Room.room_number).paginate(page=page,per_page=20)
     return render_template('rooms/list.html',rooms=rooms,search=search)
 
+def _duplicate_room(form, exclude_id=None):
+    q = Room.query.filter(Room.room_number == form.room_number.data.strip(),
+                          Room.building == (form.building.data or '').strip())
+    if exclude_id:
+        q = q.filter(Room.id != exclude_id)
+    return q.first() is not None
+
 @rooms_bp.route('/add', methods=['GET','POST'])
 @login_required
 @role_required('super_admin','admin')
 def add_room():
     form = RoomForm()
     if form.validate_on_submit():
-        r = Room(room_number=form.room_number.data,floor=form.floor.data, building=form.building.data,
+        if _duplicate_room(form):
+            flash('A room with that number already exists in this building.','danger')
+            return render_template('rooms/form.html',form=form,title='Add Room')
+        r = Room(room_number=form.room_number.data.strip(),floor=form.floor.data, building=(form.building.data or '').strip(),
                  capacity=form.capacity.data, room_type=form.room_type.data,
                  is_available=form.is_available.data)
         db.session.add(r); db.session.commit()
@@ -52,10 +62,13 @@ def add_room():
 @login_required
 @role_required('super_admin','admin')
 def edit_room(id):
-    r = Room.query.get_or_404(id)
+    r = db.get_or_404(Room, id)
     form = RoomForm(obj=r)
     if form.validate_on_submit():
-        r.room_number=form.room_number.data; r.building=form.building.data
+        if _duplicate_room(form, exclude_id=r.id):
+            flash('A room with that number already exists in this building.','danger')
+            return render_template('rooms/form.html',form=form,title='Edit Room')
+        r.room_number=form.room_number.data.strip(); r.building=(form.building.data or '').strip()
         r.floor=form.floor.data
         r.capacity=form.capacity.data; r.room_type=form.room_type.data
         r.is_available=form.is_available.data
@@ -67,7 +80,7 @@ def edit_room(id):
 @login_required
 @role_required('super_admin')
 def delete_room(id):
-    r = Room.query.get_or_404(id)
+    r = db.get_or_404(Room, id)
     if r.schedule_entries:
         flash('Cannot delete: room has schedule entries.','danger')
         return redirect(url_for('rooms.list_rooms'))

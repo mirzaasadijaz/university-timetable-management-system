@@ -1,6 +1,11 @@
 from app import db, bcrypt, login
 from flask_login import UserMixin
-from datetime import datetime
+from datetime import datetime, timezone
+
+
+def _utcnow():
+    """Naive UTC timestamp (matches existing stored values)."""
+    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 ROLES = ('super_admin', 'admin', 'manager', 'teacher')
 
@@ -12,7 +17,7 @@ class User(UserMixin, db.Model):
     password_hash = db.Column(db.String(256), nullable=False)
     role          = db.Column(db.String(20),  nullable=False, default='teacher')
     is_active     = db.Column(db.Boolean, default=True, nullable=False)
-    created_at    = db.Column(db.DateTime, default=datetime.utcnow)
+    created_at    = db.Column(db.DateTime, default=_utcnow)
     created_by    = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
 
     created_users = db.relationship('User',
@@ -44,4 +49,11 @@ class User(UserMixin, db.Model):
 
 @login.user_loader
 def load_user(user_id):
-    return User.query.get(int(user_id))
+    try:
+        user = db.session.get(User, int(user_id))
+    except (TypeError, ValueError):
+        return None
+    # A deactivated account loses its existing sessions immediately.
+    if user is None or not user.is_active:
+        return None
+    return user

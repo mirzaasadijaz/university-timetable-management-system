@@ -9,7 +9,9 @@ teacher_courses = db.Table('teacher_courses',
 class Teacher(db.Model):
     __tablename__  = 'teachers'
     id             = db.Column(db.Integer, primary_key=True)
-    user_id        = db.Column(db.Integer, db.ForeignKey('users.id'), unique=True, nullable=False)
+    # Optional link to a login account (role "teacher"). Teachers imported
+    # from CSV, or without a login, have no linked account.
+    user_id        = db.Column(db.Integer, db.ForeignKey('users.id'), unique=True, nullable=True)
     full_name      = db.Column(db.String(120), nullable=False)
     employee_code  = db.Column(db.String(20), unique=True, nullable=False)
     department_id  = db.Column(db.Integer, db.ForeignKey('departments.id'), nullable=True)

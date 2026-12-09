@@ -34,8 +34,7 @@ pagination %} {% block title %}User Management{% endblock %} {% block content %}
       </tr>
     </thead>
     <tbody>
-      {% for u in users.items %} {% if current_user.is_super_admin or u.role !=
-      'super_admin' %}
+      {% for u in users.items %}
       <tr>
         <td>{{ loop.index + (users.page-1)*20 }}</td>
         <td><strong>{{ u.username }}</strong></td>
@@ -60,9 +59,11 @@ pagination %} {% block title %}User Management{% endblock %} {% block content %}
         </td>
         <td>
           <div class="d-flex gap-1 flex-wrap">
+            {% if can_manage(u) %}
             <a
               href='{{ url_for("users.edit_user", id=u.id) }}'
               class="btn btn-sm btn-warning"
+              aria-label="Edit {{ u.username }}"
             >
               <i class="bi bi-pencil"></i>
             </a>
@@ -80,19 +81,21 @@ pagination %} {% block title %}User Management{% endblock %} {% block content %}
                 type="submit"
                 class='btn btn-sm {{ "btn-outline-danger" if u.is_active else "btn-outline-success" }}'
                 title='{{ "Deactivate" if u.is_active else "Activate" }}'
+                aria-label='{{ "Deactivate" if u.is_active else "Activate" }} {{ u.username }}'
               >
                 <i
                   class='bi {{ "bi-person-x" if u.is_active else "bi-person-check" }}'
                 ></i>
               </button>
             </form>
+            {% endif %}
             {% if current_user.is_super_admin and u.id != current_user.id %} {{
             confirm_delete_btn(url_for('users.delete_user', id=u.id)) }} {%
             endif %}
           </div>
         </td>
       </tr>
-      {% endif %} {% else %}
+      {% else %}
       <tr>
         <td colspan="7" class="text-center text-muted py-4">No users found.</td>
       </tr>

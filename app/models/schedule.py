@@ -1,5 +1,10 @@
 from app import db
-from datetime import datetime
+from datetime import datetime, timezone
+
+
+def _utcnow():
+    """Naive UTC timestamp (matches existing stored values)."""
+    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 class ClassTimeSchedule(db.Model):
     __tablename__  = 'class_time_schedule'
@@ -13,7 +18,7 @@ class ClassTimeSchedule(db.Model):
     status         = db.Column(db.String(15), nullable=False, default='draft')
     # status: 'draft', 'published', 'archived'
     created_by     = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
-    created_at     = db.Column(db.DateTime, default=datetime.utcnow)
+    created_at     = db.Column(db.DateTime, default=_utcnow)
 
     course    = db.relationship('Course',   backref='schedule_entries')
     room      = db.relationship('Room',     backref='schedule_entries')
