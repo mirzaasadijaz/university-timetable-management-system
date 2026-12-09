@@ -17,6 +17,7 @@
             <div class='col-md-6'>{{ render_field(form.semester) }}</div>
             <div class='col-md-6'>{{ render_field(form.strength) }}</div>
           </div>
+          {{ render_field(form.course_ids) }}
           <div class='d-flex gap-2 mt-2'>
             {{ form.submit(class='btn btn-primary') }}
             <a href='{{ url_for("sections.list_sections") }}' class='btn btn-secondary'>Cancel</a>

@@ -1,4 +1,10 @@
-"""Shared fixtures. Every test gets a fresh SQLite database in a temp directory."""
+"""Shared fixtures. Every test gets a fresh SQLite database in a temp directory.
+
+Set ``CTMS_TEST_DATABASE_URL`` (e.g. a throwaway PostgreSQL database) to run
+the suite against another database; tables are created and dropped per test.
+"""
+import os
+
 import pytest
 from flask import g
 
@@ -16,11 +22,11 @@ PASSWORD = 'correct-horse-battery'
 
 @pytest.fixture
 def app(tmp_path, monkeypatch):
-    monkeypatch.setenv('TEST_DATABASE_URL', f"sqlite:///{tmp_path / 'test.db'}")
+    url = os.environ.get('CTMS_TEST_DATABASE_URL') or f"sqlite:///{tmp_path / 'test.db'}"
+    monkeypatch.setenv('TEST_DATABASE_URL', url)
     # TestingConfig reads the URL at import time, so set it on the class too.
     from config import TestingConfig
-    monkeypatch.setattr(TestingConfig, 'SQLALCHEMY_DATABASE_URI',
-                        f"sqlite:///{tmp_path / 'test.db'}")
+    monkeypatch.setattr(TestingConfig, 'SQLALCHEMY_DATABASE_URI', url)
     app = create_app('testing')
 
     # Tests run inside one app context, which Flask reuses for each test
@@ -35,6 +41,7 @@ def app(tmp_path, monkeypatch):
         yield app
         _db.session.remove()
         _db.drop_all()
+        _db.engine.dispose()
 
 
 @pytest.fixture

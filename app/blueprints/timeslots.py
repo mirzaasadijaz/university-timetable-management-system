@@ -3,7 +3,9 @@ from flask_login import login_required
 from flask_wtf import FlaskForm
 from wtforms import StringField, SelectField, SubmitField
 from wtforms.validators import DataRequired, Length, Optional, Regexp, ValidationError
+from sqlalchemy.exc import IntegrityError
 from app import db
+from app.models.constraints import is_conflict_error
 from app.models.timeslot  import TimeSlot, DAYS, parse_hhmm
 from app.services.clash_detector import ClashDetector
 from app.utils.decorators import role_required
@@ -72,7 +74,15 @@ def edit_slot(id):
         old = (s.day, s.start_time, s.end_time)
         s.day=form.day.data; s.start_time=form.start_time.data
         s.end_time=form.end_time.data; s.label=form.label.data or None
-        db.session.flush()
+        try:
+            db.session.flush()
+        except IntegrityError as exc:
+            db.session.rollback()
+            if not is_conflict_error(exc):
+                raise
+            flash(f'Slot not changed from {old[0]} {old[1]}–{old[2]}: published entries '
+                  f'would overlap at the new time.', 'danger')
+            return render_template('timeslots/form.html',form=form,title='Edit Slot')
         # Moving a slot that is in use must not create new conflicts.
         problems = []
         for e in s.schedule_entries:
